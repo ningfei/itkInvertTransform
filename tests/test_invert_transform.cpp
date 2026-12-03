@@ -37,6 +37,10 @@ int RunCli(const std::string &exe,
   std::string cmd = "\"" + exe + "\" -i \"" + inPath + "\" -r \"" + refPath +
                     "\" -o \"" + outPath + "\" " + extra;
   std::cout << "[CMD] " << cmd << "\n";
+#ifdef _WIN32
+  // cmd.exe strips the first and last quote when multiple quoted args exist
+  cmd = "\"" + cmd + "\"";
+#endif
   return std::system(cmd.c_str());
 }
 
