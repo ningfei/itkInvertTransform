@@ -1,0 +1,178 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  ITK_VERSION: 5.4.8
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS-arm64
+            os: macos-14
+            artifact_name: itkInvertTransform.maca64
+            cmake_extra: >-
+              -DCMAKE_OSX_ARCHITECTURES=arm64
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+            run_tests: true
+            strip_cmd: strip -x
+
+          - name: macOS-x86_64
+            os: macos-14
+            artifact_name: itkInvertTransform.maci64
+            cmake_extra: >-
+              -DCMAKE_OSX_ARCHITECTURES=x86_64
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
+            run_tests: false
+            strip_cmd: strip -x
+
+          - name: Linux-x86_64
+            os: ubuntu-latest
+            container: quay.io/pypa/manylinux2014_x86_64
+            artifact_name: itkInvertTransform.glnxa64
+            cmake_extra: >-
+              -DITK_INVERT_STATIC_LIBSTDCPP=ON
+            run_tests: true
+            strip_cmd: strip
+
+          - name: Windows-x86_64
+            os: windows-latest
+            artifact_name: itkInvertTransform.exe
+            cmake_extra: >-
+              -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+            run_tests: true
+            strip_cmd: ""
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Install build tools (Linux manylinux)
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v ninja >/dev/null 2>&1; then
+            /opt/python/cp310-cp310/bin/pip install --no-cache-dir ninja cmake
+            echo "/opt/python/cp310-cp310/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Install build tools (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install ninja -y
+
+      - name: Cache minimal static ITK
+        id: cache-itk
+        uses: actions/cache@v4
+        with:
+          path: itk-install
+          key: itk-${{ env.ITK_VERSION }}-${{ matrix.name }}-v1
+
+      - name: Build minimal static ITK (cache miss)
+        if: steps.cache-itk.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cmake -S . -B build-super \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DITK_VERSION=${{ env.ITK_VERSION }} \
+              -DITK_INSTALL_DIR="${PWD}/itk-install" \
+              -DBUILD_TESTING=OFF \
+              ${{ matrix.cmake_extra }}
+            cmake --build build-super --target ITK --config Release --parallel
+          else
+            cmake -S . -B build-super -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DITK_VERSION=${{ env.ITK_VERSION }} \
+              -DITK_INSTALL_DIR="${PWD}/itk-install" \
+              -DBUILD_TESTING=OFF \
+              ${{ matrix.cmake_extra }}
+            cmake --build build-super --target ITK
+          fi
+
+      - name: Configure and build itkInvertTransform
+        shell: bash
+        run: |
+          ITK_MM="${ITK_VERSION%.*}"
+          ITK_CMAKE_DIR="${PWD}/itk-install/lib/cmake/ITK-${ITK_MM}"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cmake -S . -B build \
+              -DITK_INVERT_SUPERBUILD=OFF \
+              -DITK_DIR="${ITK_CMAKE_DIR}" \
+              -DBUILD_TESTING=ON \
+              ${{ matrix.cmake_extra }}
+            cmake --build build --config Release --parallel
+          else
+            cmake -S . -B build -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DITK_INVERT_SUPERBUILD=OFF \
+              -DITK_DIR="${ITK_CMAKE_DIR}" \
+              -DBUILD_TESTING=ON \
+              ${{ matrix.cmake_extra }}
+            cmake --build build
+          fi
+
+      - name: Run unit tests
+        if: matrix.run_tests
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            ctest --test-dir build -C Release --output-on-failure
+          else
+            ctest --test-dir build --output-on-failure
+          fi
+
+      - name: Stage artifact
+        shell: bash
+        run: |
+          mkdir -p dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp build/Release/itkInvertTransform.exe "dist/${{ matrix.artifact_name }}"
+          else
+            cp build/itkInvertTransform "dist/${{ matrix.artifact_name }}"
+            if [ -n "${{ matrix.strip_cmd }}" ]; then
+              ${{ matrix.strip_cmd }} "dist/${{ matrix.artifact_name }}"
+            fi
+          fi
+          ls -lh "dist/${{ matrix.artifact_name }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/${{ matrix.artifact_name }}
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
