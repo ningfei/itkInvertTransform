@@ -1,5 +1,9 @@
 # itkInvertTransform
 
+[![Build](https://img.shields.io/github/actions/workflow/status/ningfei/itkInvertTransform/build.yml?branch=main&label=build&style=for-the-badge)](https://github.com/ningfei/itkInvertTransform/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/ningfei/itkInvertTransform?style=for-the-badge)](https://github.com/ningfei/itkInvertTransform/releases)
+[![License](https://img.shields.io/github/license/ningfei/itkInvertTransform?style=for-the-badge)](LICENSE)
+
 Lightweight, standalone C++ CLI tool built on minimal static ITK to invert 3D ITK transforms (`.nii`, `.nii.gz`, `.h5`, `.tfm`, `.mat`) onto an arbitrary reference volume grid.
 
 Designed as a drop-in, dependency-free replacement for Slicer's `Inverse()` + `ConvertToGridTransform()` workflow (e.g., `ea_slicer_invert_transform` in Lead-DBS).
@@ -18,8 +22,8 @@ itkInvertTransform \
   [-v]
 ```
 
-- **Supported inputs**: `.nii`, `.nii.gz` (5D ITK displacement field), `.h5` (single or `CompositeTransform`), `.tfm`, `.mat`.
-- **Supported outputs**: `.nii`, `.nii.gz` (5D ITK displacement field, `float32` by default) and `.h5` (`DisplacementFieldTransform`).
+- **Supported inputs**: `.nii`, `.nii.gz` (ITK displacement field), `.h5` (single or `CompositeTransform`), `.tfm`, `.mat`.
+- **Supported outputs**: `.nii`, `.nii.gz` (ITK displacement field, `float32` by default) and `.h5` (`DisplacementFieldTransform`).
 
 ## Build
 
@@ -43,4 +47,4 @@ ctest --test-dir build --output-on-failure
 
 ## License
 
-MIT
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
