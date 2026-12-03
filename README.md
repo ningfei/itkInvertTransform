@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/ningfei/itkInvertTransform?style=for-the-badge)](https://github.com/ningfei/itkInvertTransform/releases)
 [![License](https://img.shields.io/github/license/ningfei/itkInvertTransform?style=for-the-badge)](LICENSE)
 
-Lightweight, standalone C++ CLI tool built on minimal static ITK to invert 3D ITK transforms (`.nii`, `.nii.gz`, `.h5`, `.tfm`, `.mat`) onto an arbitrary reference volume grid.
+Lightweight, standalone C++ CLI tool to invert 3D ITK transforms (`.nii`, `.nii.gz`, `.h5`, `.tfm`, `.mat`) onto an arbitrary reference volume grid.
 
 Designed as a drop-in, dependency-free replacement for Slicer's `Inverse()` + `ConvertToGridTransform()` workflow (e.g., `ea_slicer_invert_transform` in Lead-DBS).
 
