@@ -31,7 +31,7 @@ endif()
 if(MSVC AND CMAKE_MSVC_RUNTIME_LIBRARY)
   list(APPEND _common_cmake_args -DCMAKE_MSVC_RUNTIME_LIBRARY:STRING=${CMAKE_MSVC_RUNTIME_LIBRARY})
   if(CMAKE_MSVC_RUNTIME_LIBRARY STREQUAL "MultiThreaded")
-    list(APPEND _common_cmake_args -DITK_MSVC_STATIC_CRT:BOOL=ON)
+    list(APPEND _common_cmake_args -DITK_MSVC_STATIC_RUNTIME_LIBRARY:BOOL=ON)
   endif()
 endif()
 
