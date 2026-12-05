@@ -22,148 +22,56 @@ env:
   ITK_VERSION: 5.4.8
 
 jobs:
-  build:
+  build-macos:
     name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: macOS-arm64
-            os: macos-15
             artifact_name: itkInvertTransform.maca64
             cmake_extra: >-
               -DCMAKE_OSX_ARCHITECTURES=arm64
               -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
             run_tests: true
-            strip_cmd: strip -x
 
           - name: macOS-x86_64
-            os: macos-15
             artifact_name: itkInvertTransform.maci64
             cmake_extra: >-
               -DCMAKE_OSX_ARCHITECTURES=x86_64
               -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
             run_tests: false
-            strip_cmd: strip -x
-
-          - name: Linux-x86_64
-            os: ubuntu-latest
-            docker_image: quay.io/pypa/manylinux2014_x86_64
-            artifact_name: itkInvertTransform.glnxa64
-            cmake_extra: >-
-              -DITK_INVERT_STATIC_LIBSTDCPP=ON
-            run_tests: true
-            strip_cmd: strip
-
-          - name: Windows-x86_64
-            os: windows-latest
-            artifact_name: itkInvertTransform.exe
-            cmake_extra: >-
-              -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-            run_tests: true
-            strip_cmd: ""
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Setup MSVC environment (Windows)
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: amd64
-
-      - name: Install build tools (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ninja
-
-      - name: Install build tools (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: choco install ninja -y
-
-      - name: Cache minimal static ITK
-        id: cache-itk
-        uses: actions/cache@v4
-        with:
-          path: itk-install
-          key: itk-${{ env.ITK_VERSION }}-${{ matrix.name }}-${{ runner.os == 'Windows' && 'v2' || 'v1' }}
-
-      - name: Build minimal static ITK (Linux manylinux2014)
-        if: runner.os == 'Linux' && steps.cache-itk.outputs.cache-hit != 'true'
+      - name: Ensure Ninja is installed
         run: |
-          docker run --rm -e ITK_VERSION -v "${PWD}:/work" -w /work ${{ matrix.docker_image }} bash -exc '
-            export PATH="/opt/python/cp310-cp310/bin:${PATH}"
-            if ! command -v ninja >/dev/null 2>&1; then
-              pip install --no-cache-dir ninja cmake
-            fi
-            cmake -S /work -B /tmp/build-super -G Ninja \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DITK_VERSION="${ITK_VERSION}" \
-              -DITK_INSTALL_DIR=/work/itk-install \
-              -DBUILD_TESTING=OFF \
-              '"${{ matrix.cmake_extra }}"'
-            cmake --build /tmp/build-super --target ITK
-          '
-
-      - name: Build minimal static ITK (macOS / Windows)
-        if: runner.os != 'Linux' && steps.cache-itk.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            SUPER_DIR="C:/s"
-            ITK_OUT="$(cygpath -m "${PWD}/itk-install")"
-          else
-            SUPER_DIR="build-super"
-            ITK_OUT="${PWD}/itk-install"
+          if ! command -v ninja >/dev/null 2>&1; then
+            brew install ninja
           fi
-          cmake -S . -B "${SUPER_DIR}" -G Ninja \
+
+      - name: Build minimal static ITK
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-super -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DITK_VERSION=${{ env.ITK_VERSION }} \
-            -DITK_INSTALL_DIR="${ITK_OUT}" \
+            -DITK_INSTALL_DIR="${PWD}/itk-install" \
             -DBUILD_TESTING=OFF \
             ${{ matrix.cmake_extra }}
-          cmake --build "${SUPER_DIR}" --target ITK
+          cmake --build build-super --target ITK
 
-      - name: Build and test itkInvertTransform (Linux manylinux2014)
-        if: runner.os == 'Linux'
+      - name: Build and test itkInvertTransform
         run: |
-          docker run --rm -e ITK_VERSION -v "${PWD}:/work" -w /work ${{ matrix.docker_image }} bash -exc '
-            export PATH="/opt/python/cp310-cp310/bin:${PATH}"
-            if ! command -v ninja >/dev/null 2>&1; then
-              pip install --no-cache-dir ninja cmake
-            fi
-            ITK_MM="${ITK_VERSION%.*}"
-            cmake -S /work -B /work/build -G Ninja \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DITK_INVERT_SUPERBUILD=OFF \
-              -DITK_DIR="/work/itk-install/lib/cmake/ITK-${ITK_MM}" \
-              -DBUILD_TESTING=ON \
-              '"${{ matrix.cmake_extra }}"'
-            cmake --build /work/build
-            ctest --test-dir /work/build --output-on-failure
-            mkdir -p /work/dist
-            cp /work/build/itkInvertTransform "/work/dist/${{ matrix.artifact_name }}"
-            strip "/work/dist/${{ matrix.artifact_name }}"
-            ldd "/work/dist/${{ matrix.artifact_name }}"
-            ls -lh "/work/dist/${{ matrix.artifact_name }}"
-          '
-
-      - name: Build and test itkInvertTransform (macOS / Windows)
-        if: runner.os != 'Linux'
-        shell: bash
-        run: |
+          set -euo pipefail
           ITK_MM="${ITK_VERSION%.*}"
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            ITK_CMAKE_DIR="$(cygpath -m "${PWD}/itk-install/lib/cmake/ITK-${ITK_MM}")"
-          else
-            ITK_CMAKE_DIR="${PWD}/itk-install/lib/cmake/ITK-${ITK_MM}"
-          fi
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DITK_INVERT_SUPERBUILD=OFF \
-            -DITK_DIR="${ITK_CMAKE_DIR}" \
+            -DITK_DIR="${PWD}/itk-install/lib/cmake/ITK-${ITK_MM}" \
             -DBUILD_TESTING=ON \
             ${{ matrix.cmake_extra }}
           cmake --build build
@@ -173,39 +81,147 @@ jobs:
           fi
 
           mkdir -p dist
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            cp build/itkInvertTransform.exe "dist/${{ matrix.artifact_name }}"
-          else
-            cp build/itkInvertTransform "dist/${{ matrix.artifact_name }}"
-            if [ -n "${{ matrix.strip_cmd }}" ]; then
-              ${{ matrix.strip_cmd }} "dist/${{ matrix.artifact_name }}"
-            fi
-            otool -L "dist/${{ matrix.artifact_name }}"
-          fi
+          cp build/itkInvertTransform "dist/${{ matrix.artifact_name }}"
+          strip -x "dist/${{ matrix.artifact_name }}"
+          otool -L "dist/${{ matrix.artifact_name }}"
           ls -lh "dist/${{ matrix.artifact_name }}"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact_name }}
           path: dist/${{ matrix.artifact_name }}
 
+  build-linux:
+    name: Linux-x86_64
+    runs-on: ubuntu-latest
+    container:
+      image: quay.io/pypa/manylinux_2_28_x86_64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build minimal static ITK
+        run: |
+          set -euo pipefail
+          if command -v ninja >/dev/null 2>&1; then
+            GEN=(-G Ninja)
+          else
+            GEN=(-G "Unix Makefiles")
+          fi
+          cmake -S . -B build-super "${GEN[@]}" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DITK_VERSION="${ITK_VERSION}" \
+            -DITK_INSTALL_DIR="${PWD}/itk-install" \
+            -DBUILD_TESTING=OFF \
+            -DITK_INVERT_STATIC_LIBSTDCPP=ON
+          cmake --build build-super --target ITK --parallel
+
+      - name: Build and test itkInvertTransform
+        run: |
+          set -euo pipefail
+          if command -v ninja >/dev/null 2>&1; then
+            GEN=(-G Ninja)
+          else
+            GEN=(-G "Unix Makefiles")
+          fi
+          ITK_MM="${ITK_VERSION%.*}"
+          cmake -S . -B build "${GEN[@]}" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DITK_INVERT_SUPERBUILD=OFF \
+            -DITK_DIR="${PWD}/itk-install/lib/cmake/ITK-${ITK_MM}" \
+            -DBUILD_TESTING=ON \
+            -DITK_INVERT_STATIC_LIBSTDCPP=ON
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+
+          mkdir -p dist
+          cp build/itkInvertTransform dist/itkInvertTransform.glnxa64
+          strip dist/itkInvertTransform.glnxa64
+          ldd dist/itkInvertTransform.glnxa64
+          ls -lh dist/itkInvertTransform.glnxa64
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: itkInvertTransform.glnxa64
+          path: dist/itkInvertTransform.glnxa64
+
+  build-windows:
+    name: Windows-x86_64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build and test itkInvertTransform
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          Import-Module "$vsPath\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64"
+
+          $itkInstall = ($PWD.Path + "/itk-install") -replace '\\', '/'
+          $itkMM = ($env:ITK_VERSION -split '\.')[0..1] -join '.'
+
+          cmake -S . -B C:/s -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DITK_VERSION="$env:ITK_VERSION" `
+            -DITK_INSTALL_DIR="$itkInstall" `
+            -DBUILD_TESTING=OFF `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          cmake --build C:/s --target ITK --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          cmake -S . -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DITK_INVERT_SUPERBUILD=OFF `
+            -DITK_DIR="$itkInstall/lib/cmake/ITK-$itkMM" `
+            -DBUILD_TESTING=ON `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          cmake --build build --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          ctest --test-dir build --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item build/itkInvertTransform.exe dist/itkInvertTransform.exe
+          Get-Item dist/itkInvertTransform.exe
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: itkInvertTransform.exe
+          path: dist/itkInvertTransform.exe
+
   release:
     name: Create GitHub Release
-    needs: build
+    needs: [build-macos, build-linux, build-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
 
       - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
+          fi
