@@ -17,6 +17,12 @@ on:
       - 'NOTICE'
       - '.gitignore'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional existing or new release tag (e.g. v0.1.0) to update assets"
+        required: false
+        default: ""
+        type: string
 
 env:
   ITK_VERSION: 5.4.8
@@ -204,7 +210,7 @@ jobs:
   release:
     name: Create GitHub Release
     needs: [build-macos, build-linux, build-windows]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -218,10 +224,11 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           set -euo pipefail
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            gh release upload "$TARGET_TAG" dist/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
+            gh release create "$TARGET_TAG" dist/* --generate-notes
           fi
